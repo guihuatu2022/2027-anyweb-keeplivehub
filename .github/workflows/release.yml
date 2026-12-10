@@ -1,0 +1,189 @@
+name: build-and-release
+
+# 触发条件：
+#   1. 推送到 main / master：go vet + go test + 双架构编译检查，并上传 Workflow Artifacts；
+#   2. 推送 v* 标签：测试通过后交叉编译 linux/amd64 与 linux/arm64，生成 SHA256SUMS.txt 并发布 Release；
+#   3. 网页端 Run workflow（workflow_dispatch）：可填版本号，默认 latest（按日期 + 提交号自动生成标签）。
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本号（例如 v1.0.0；留空或 latest 则自动生成）"
+        required: false
+        default: "latest"
+
+# 自动发布 Release 需要写权限，缺省会导致 403。
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 全流程强制无 CGO，产物为纯 Go 静态可执行文件。
+  CGO_ENABLED: "0"
+
+jobs:
+  quality:
+    name: 质量门禁（vet + test）
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 校准 go.mod / go.sum
+        # 首次提交仓库可能尚未附带 go.sum，此步在具备网络的环境下自动补齐并校准依赖。
+        run: go mod tidy
+
+      - name: 依赖校验
+        run: go mod verify
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        # 全部用例均不依赖浏览器、外网、真实账号与 Chromium，可在 Runner 上稳定通过。
+        run: go test ./... -count=1 -timeout 600s
+
+      - name: 无 CGO 全量编译检查
+        run: go build ./...
+
+  build:
+    name: 编译 linux/${{ matrix.arch }}
+    needs: quality
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+          - arch: arm64
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 校准 go.mod / go.sum
+        run: go mod tidy
+
+      - name: 计算版本号
+        id: version
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            input="${{ inputs.version }}"
+            input="$(printf '%s' "${input}" | tr -d '[:space:]')"
+            if [[ -z "${input}" || "${input}" == "latest" ]]; then
+              tag="v$(date -u +%Y.%m.%d)-$(printf '%s' "${GITHUB_SHA}" | cut -c1-7)"
+            else
+              tag="${input}"
+              if [[ "${tag}" != v* ]]; then
+                tag="v${tag}"
+              fi
+            fi
+          else
+            tag="v0.0.0-${GITHUB_REF_NAME}.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "构建版本：${tag}"
+
+      - name: 交叉编译 ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          output="dist/keepalive-linux-${{ matrix.arch }}"
+          GOOS=linux GOARCH=${{ matrix.arch }} CGO_ENABLED=0 \
+            go build -trimpath -buildvcs=false \
+            -ldflags="-s -w -X main.version=${{ steps.version.outputs.tag }}" \
+            -o "${output}" ./cmd/server
+          file "${output}"
+          sha256sum "${output}" > "${output}.sha256"
+          cat "${output}.sha256"
+
+      - name: 上传 Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: keepalive-linux-${{ matrix.arch }}
+          path: |
+            dist/keepalive-linux-${{ matrix.arch }}
+            dist/keepalive-linux-${{ matrix.arch }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布 GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载全部架构产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 生成 SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          sha256sum keepalive-linux-amd64 keepalive-linux-arm64 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 计算发布标签
+        id: version
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            input="${{ inputs.version }}"
+            input="$(printf '%s' "${input}" | tr -d '[:space:]')"
+            if [[ -z "${input}" || "${input}" == "latest" ]]; then
+              tag="v$(date -u +%Y.%m.%d)-$(printf '%s' "${GITHUB_SHA}" | cut -c1-7)"
+            else
+              tag="${input}"
+              if [[ "${tag}" != v* ]]; then
+                tag="v${tag}"
+              fi
+            fi
+          else
+            tag="v0.0.0-${GITHUB_REF_NAME}.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "发布标签：${tag}"
+
+      - name: 创建或更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          tag="${{ steps.version.outputs.tag }}"
+          files=(dist/keepalive-linux-amd64 dist/keepalive-linux-arm64 dist/SHA256SUMS.txt)
+          if gh release view "${tag}" --repo "${repo}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${files[@]}" --repo "${repo}" --clobber
+          else
+            gh release create "${tag}" "${files[@]}" --repo "${repo}" \
+              --title "${tag}" --generate-notes
+          fi

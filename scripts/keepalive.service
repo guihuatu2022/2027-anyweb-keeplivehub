@@ -1,0 +1,58 @@
+# /etc/systemd/system/keepalive.service
+#
+# AnyWeb 网站自动保活系统 systemd 单元示例。
+# 安装步骤见 README「6. Systemd 后台常驻运行」。
+#
+# 前置条件：
+#   1. 可执行文件位于 /opt/keepalive/keepalive（chmod +x）；
+#   2. 数据目录 /var/lib/keepalive 属主为 keepalive:keepalive（0700）；
+#   3. 系统已安装 chromium 与中文字体（fonts-noto-cjk）。
+
+[Unit]
+Description=AnyWeb 网站自动保活系统
+Documentation=https://github.com/your-org/site-keepalive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keepalive
+Group=keepalive
+WorkingDirectory=/opt/keepalive
+
+# 可选的环境变量文件（MASTER_KEY / INIT_ADMIN_PASSWORD / DISABLE_TURNSTILE / CHROME_PATH）
+# 建议 chmod 600 且属主为 keepalive。
+EnvironmentFile=-/etc/keepalive/keepalive.env
+
+# 默认只监听本机回环，公网访问请走 Nginx / Caddy HTTPS 反代或 SSH 隧道。
+ExecStart=/opt/keepalive/keepalive --addr 127.0.0.1:18080 --data-dir /var/lib/keepalive
+
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Chromium 需要较多文件描述符与线程
+LimitNOFILE=65536
+LimitNPROC=8192
+
+# 运行时环境：Chromium 需要一个可写的 HOME 与临时目录
+Environment=HOME=/var/lib/keepalive
+Environment=LANG=zh_CN.UTF-8
+
+# 安全加固（保持 Chromium 可运行的前提下尽量收紧）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/keepalive
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=keepalive
+
+[Install]
+WantedBy=multi-user.target

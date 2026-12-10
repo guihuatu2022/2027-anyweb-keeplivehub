@@ -1,0 +1,39 @@
+# /etc/caddy/Caddyfile
+#
+# AnyWeb 网站自动保活系统 · Caddy HTTPS 反向代理示例
+#
+# 使用前把 keepalive.example.com 换成你自己的域名，然后：
+#   caddy validate --config /etc/caddy/Caddyfile
+#   systemctl reload caddy
+#
+# 说明：
+#   * Caddy 会自动申请并续期 Let's Encrypt 证书，无需额外配置；
+#   * CSP / X-Frame-Options / nosniff / Referrer-Policy 由程序自身注入，不要重复添加；
+#   * 程序只在直连来源为 127.0.0.1 时才信任 X-Forwarded-For / X-Real-IP，
+#     因此请保持 reverse_proxy 指向 127.0.0.1。
+
+keepalive.example.com {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:18080 {
+		# Caddy 默认会追加 X-Forwarded-For / X-Forwarded-Proto，这里显式补上 X-Real-IP
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		# 单任务串行 + 异步任务，正常请求都很短；超时用于兜底
+		transport http {
+			read_timeout 300s
+			write_timeout 300s
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+# 本机调试（无域名、无证书）时可用下面这段，仅监听回环：
+#
+# http://127.0.0.1:8080 {
+# 	reverse_proxy 127.0.0.1:18080
+# }

@@ -1,0 +1,19 @@
+# 运行时数据目录（数据库、主密钥、截图、浏览器临时目录）
+/data/
+*.db
+*.db-wal
+*.db-shm
+master.key
+
+# 构建产物
+/dist/
+/bin/
+keepalive
+keepalive.exe
+
+# 编辑器 / 系统垃圾文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

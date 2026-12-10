@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex, nofollow">
+<title>AnyWeb 网站自动保活系统</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+<script type="module" src="/assets/main.js"></script>
+</head>
+<body>
+
+<noscript>
+  <div class="noscript">本管理后台需要启用 JavaScript 才能运行，请允许本站执行脚本（仅加载本站资源）。</div>
+</noscript>
+
+<!-- ===================== 登录视图 ===================== -->
+<div id="view-login" class="login-shell" hidden>
+  <div class="login-card">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true">AW</span>
+      <div>
+        <h1>AnyWeb 保活系统</h1>
+        <p class="muted">网站自动保活 · 只读仿真浏览 · 全链路加密</p>
+      </div>
+    </div>
+
+    <form id="login-form" class="form" autocomplete="off" novalidate>
+      <label class="field">
+        <span class="field-label">管理员账号</span>
+        <input id="login-username" name="username" type="text" inputmode="text" autocomplete="username" placeholder="admin" required>
+      </label>
+      <label class="field">
+        <span class="field-label">登录密码</span>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码" required>
+      </label>
+
+      <div id="login-turnstile-wrap" class="turnstile-wrap" hidden>
+        <div class="field-label">人机验证</div>
+        <div id="login-turnstile" class="turnstile-slot"></div>
+        <p id="login-turnstile-hint" class="hint" hidden></p>
+      </div>
+
+      <p id="login-error" class="alert alert-error" hidden></p>
+
+      <button id="login-submit" class="btn btn-primary btn-block" type="submit">登录后台</button>
+      <p class="hint">
+        登录凭证只保存在当前标签页（sessionStorage），关闭标签页即自动退出；
+        刷新页面不受影响。
+      </p>
+    </form>
+
+    <div class="login-foot">
+      <p class="hint" id="login-env-hint"></p>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 主应用 ===================== -->
+<div id="app" class="app-shell" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button id="nav-toggle" class="icon-btn" type="button" aria-label="打开导航菜单" aria-expanded="false">
+        <span class="icon-bars" aria-hidden="true"></span>
+      </button>
+      <a class="brand" href="#/overview">
+        <span class="brand-mark" aria-hidden="true">AW</span>
+        <span class="brand-name">AnyWeb 保活</span>
+      </a>
+      <div class="topbar-right">
+        <span id="topbar-user" class="topbar-user">—</span>
+        <button id="logout-btn" class="btn btn-ghost btn-small" type="button">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar">
+      <nav class="nav" aria-label="主导航">
+        <a class="nav-item" data-nav="overview" href="#/overview">总览面板</a>
+        <a class="nav-item" data-nav="accounts" href="#/accounts">保活账号</a>
+        <a class="nav-item" data-nav="logs" href="#/logs">执行日志</a>
+        <a class="nav-item" data-nav="settings" href="#/settings">全局设置</a>
+      </nav>
+      <div class="sidebar-foot">
+        <p class="hint">所有时间均为北京时间（UTC+8）</p>
+        <p class="hint" id="sidebar-version">—</p>
+      </div>
+    </aside>
+
+    <main id="main" class="main">
+
+      <!-- ---------- 总览 ---------- -->
+      <section id="view-overview" class="view" hidden>
+        <div class="view-head">
+          <h2>总览面板</h2>
+          <button id="overview-refresh" class="btn btn-ghost btn-small" type="button">刷新</button>
+        </div>
+
+        <div class="cards">
+          <article class="card stat">
+            <p class="stat-label">启用账号数</p>
+            <p class="stat-value" id="stat-enabled">—</p>
+            <p class="stat-foot" id="stat-total">—</p>
+          </article>
+          <article class="card stat">
+            <p class="stat-label">近 30 天成功率</p>
+            <p class="stat-value" id="stat-rate">—</p>
+            <p class="stat-foot" id="stat-rate-detail">—</p>
+          </article>
+          <article class="card stat">
+            <p class="stat-label">队列运行状态</p>
+            <p class="stat-value stat-value-sm" id="stat-queue">—</p>
+            <p class="stat-foot" id="stat-queue-detail">—</p>
+          </article>
+          <article class="card stat">
+            <p class="stat-label">打码平台余额</p>
+            <p class="stat-value stat-value-sm" id="stat-balance">—</p>
+            <p class="stat-foot" id="stat-balance-detail">—</p>
+          </article>
+        </div>
+
+        <div class="panels">
+          <article class="card panel">
+            <div class="panel-head">
+              <h3>即将执行的保活任务</h3>
+              <span class="pill pill-idle" id="next-run-tag">—</span>
+            </div>
+            <p class="countdown" id="next-run-countdown">—</p>
+            <p class="hint" id="next-run-detail">—</p>
+            <ul class="mini-list" id="next-run-list"></ul>
+          </article>
+
+          <article class="card panel">
+            <div class="panel-head">
+              <h3>最近 5 条执行简报</h3>
+              <a class="link" href="#/logs">查看全部</a>
+            </div>
+            <ul class="record-list" id="recent-logs"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- ---------- 账号管理 ---------- -->
+      <section id="view-accounts" class="view" hidden>
+        <div class="view-head">
+          <h2>保活账号管理</h2>
+          <div class="view-actions">
+            <button id="accounts-refresh" class="btn btn-ghost btn-small" type="button">刷新</button>
+            <button id="account-create" class="btn btn-primary btn-small" type="button">新增账号</button>
+          </div>
+        </div>
+        <article class="card panel">
+          <div class="table-wrap">
+            <table class="table" id="accounts-table">
+              <thead>
+                <tr>
+                  <th scope="col">账号</th>
+                  <th scope="col">站点</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">上次保活</th>
+                  <th scope="col">下次保活</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="accounts-empty" hidden>还没有保活账号，点击右上角「新增账号」开始配置。</p>
+        </article>
+      </section>
+
+      <!-- ---------- 执行日志 ---------- -->
+      <section id="view-logs" class="view" hidden>
+        <div class="view-head">
+          <h2>执行日志与截图</h2>
+          <button id="logs-refresh" class="btn btn-ghost btn-small" type="button">刷新</button>
+        </div>
+
+        <article class="card panel">
+          <div class="filters">
+            <label class="field field-inline">
+              <span class="field-label">账号</span>
+              <select id="logs-account"><option value="">全部账号</option></select>
+            </label>
+            <label class="checkbox">
+              <input id="logs-only-failed" type="checkbox">
+              <span>仅看失败</span>
+            </label>
+            <button id="logs-apply" class="btn btn-ghost btn-small" type="button">应用筛选</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="table" id="logs-table">
+              <thead>
+                <tr>
+                  <th scope="col">开始时间</th>
+                  <th scope="col">账号</th>
+                  <th scope="col">结果</th>
+                  <th scope="col">浏览</th>
+                  <th scope="col">人机验证</th>
+                  <th scope="col">摘要</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="logs-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="logs-empty" hidden>暂无执行记录。</p>
+
+          <div class="pager">
+            <button id="logs-prev" class="btn btn-ghost btn-small" type="button">上一页</button>
+            <span class="pager-info" id="logs-pageinfo">—</span>
+            <button id="logs-next" class="btn btn-ghost btn-small" type="button">下一页</button>
+          </div>
+        </article>
+
+        <article class="card panel" id="log-detail" hidden>
+          <div class="panel-head">
+            <h3 id="log-detail-title">执行详情</h3>
+            <button id="log-detail-close" class="btn btn-ghost btn-small" type="button">收起</button>
+          </div>
+          <div class="detail-grid" id="log-detail-meta"></div>
+          <h4 class="sub-title">步骤轨迹</h4>
+          <ol class="steps" id="log-detail-steps"></ol>
+          <h4 class="sub-title">访问的只读页面</h4>
+          <ul class="plain-list" id="log-detail-pages"></ul>
+        </article>
+      </section>
+
+      <!-- ---------- 全局设置 ---------- -->
+      <section id="view-settings" class="view" hidden>
+        <div class="view-head">
+          <h2>全局设置</h2>
+          <button id="settings-refresh" class="btn btn-ghost btn-small" type="button">刷新</button>
+        </div>
+
+        <!-- 管理员密码 -->
+        <article class="card panel">
+          <div class="panel-head">
+            <h3>管理员密码</h3>
+            <span class="hint">修改后所有旧会话会立即失效，需要重新登录</span>
+          </div>
+          <form id="password-form" class="form form-grid" autocomplete="off" novalidate>
+            <label class="field">
+              <span class="field-label">当前密码</span>
+              <input id="password-old" type="password" autocomplete="current-password" required>
+            </label>
+            <label class="field">
+              <span class="field-label">新密码（至少 10 位）</span>
+              <input id="password-new" type="password" autocomplete="new-password" required>
+            </label>
+            <label class="field">
+              <span class="field-label">确认新密码</span>
+              <input id="password-confirm" type="password" autocomplete="new-password" required>
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">修改密码</button>
+            </div>
+            <p id="password-error" class="alert alert-error" hidden></p>
+          </form>
+        </article>
+
+        <!-- 会话 -->
+        <article class="card panel">
+          <div class="panel-head">
+            <h3>后台会话</h3>
+            <span class="hint">空闲超时 5~120 分钟，默认 20 分钟</span>
+          </div>
+          <form id="session-form" class="form form-grid" novalidate>
+            <label class="field">
+              <span class="field-label">滑动空闲超时（分钟）</span>
+              <input id="session-idle" type="number" min="5" max="120" step="1" required>
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- Turnstile -->
+        <article class="card panel">
+          <div class="panel-head">
+            <h3>Cloudflare Turnstile 后台门禁</h3>
+            <span class="pill" id="turnstile-state">—</span>
+          </div>
+          <form id="turnstile-form" class="form form-grid" novalidate>
+            <label class="checkbox">
+              <input id="turnstile-enabled" type="checkbox">
+              <span>启用 Turnstile 人机验证</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Site Key（公开）</span>
+              <input id="turnstile-site-key" type="text" autocomplete="off" placeholder="0x4AAA...">
+            </label>
+            <label class="field">
+              <span class="field-label">Secret Key（加密存储）</span>
+              <input id="turnstile-secret-key" type="password" autocomplete="off" placeholder="留空表示保持原值">
+            </label>
+            <p class="hint" id="turnstile-secret-hint"></p>
+            <label class="checkbox">
+              <input id="turnstile-bypass" type="checkbox">
+              <span>SSH 隧道本机直连（127.0.0.1 且无转发头）自动免检</span>
+            </label>
+
+            <div class="verify-box">
+              <div class="field-label">先验后存：启用或修改密钥前，必须当场完成一次真实验证</div>
+              <div id="turnstile-verify-slot" class="turnstile-slot"></div>
+              <p class="hint" id="turnstile-verify-hint">点击下方「加载验证组件」，使用上方 Site Key 渲染验证框。</p>
+              <button id="turnstile-load" class="btn btn-ghost btn-small" type="button">加载验证组件</button>
+            </div>
+
+            <p id="turnstile-error" class="alert alert-error" hidden></p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存 Turnstile 配置</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- 打码平台 -->
+        <article class="card panel">
+          <div class="panel-head">
+            <h3>打码平台</h3>
+            <span class="pill" id="captcha-state">—</span>
+          </div>
+          <form id="captcha-form" class="form form-grid" novalidate>
+            <label class="field">
+              <span class="field-label">平台</span>
+              <select id="captcha-provider">
+                <option value="2captcha">2Captcha</option>
+                <option value="capsolver">CapSolver</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">API Key（加密存储）</span>
+              <input id="captcha-api-key" type="password" autocomplete="off" placeholder="留空表示保持原值">
+            </label>
+            <p class="hint" id="captcha-key-hint"></p>
+            <label class="field">
+              <span class="field-label">低余额告警阈值（USD）</span>
+              <input id="captcha-threshold" type="number" min="0" max="1000" step="0.01">
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存打码配置</button>
+              <button id="captcha-balance-btn" class="btn btn-ghost" type="button">一键查询余额</button>
+              <span class="hint" id="captcha-balance-result"></span>
+            </div>
+          </form>
+        </article>
+
+        <!-- SMTP -->
+        <article class="card panel">
+          <div class="panel-head">
+            <h3>SMTP 邮件通知</h3>
+            <span class="pill" id="smtp-state">—</span>
+          </div>
+          <form id="smtp-form" class="form form-grid" novalidate>
+            <label class="field">
+              <span class="field-label">SMTP 主机</span>
+              <input id="smtp-host" type="text" autocomplete="off" placeholder="smtp.example.com">
+            </label>
+            <label class="field">
+              <span class="field-label">端口</span>
+              <input id="smtp-port" type="number" min="1" max="65535" step="1" placeholder="465">
+            </label>
+            <label class="field">
+              <span class="field-label">加密方式</span>
+              <select id="smtp-encryption">
+                <option value="ssl">SSL / TLS（465）</option>
+                <option value="starttls">STARTTLS（587）</option>
+                <option value="none">不加密（内网测试）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">登录用户名</span>
+              <input id="smtp-username" type="text" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">密码 / 授权码（加密存储）</span>
+              <input id="smtp-password" type="password" autocomplete="off" placeholder="留空表示保持原值">
+            </label>
+            <p class="hint" id="smtp-password-hint"></p>
+            <label class="field">
+              <span class="field-label">发件人</span>
+              <input id="smtp-from" type="text" autocomplete="off" placeholder="AnyWeb &lt;notify@example.com&gt;">
+            </label>
+            <label class="field">
+              <span class="field-label">收件人（多个用英文逗号分隔）</span>
+              <input id="smtp-to" type="text" autocomplete="off" placeholder="admin@example.com">
+            </label>
+            <label class="field">
+              <span class="field-label">通知策略</span>
+              <select id="smtp-policy">
+                <option value="all">全部通知</option>
+                <option value="failure_only">仅失败告警</option>
+              </select>
+            </label>
+            <p id="smtp-error" class="alert alert-error" hidden></p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存 SMTP 配置</button>
+              <button id="smtp-test-btn" class="btn btn-ghost" type="button">发送测试邮件</button>
+              <span class="hint" id="smtp-test-result"></span>
+            </div>
+          </form>
+        </article>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ===================== 账号编辑弹窗 ===================== -->
+<dialog id="account-dialog" class="dialog">
+  <form id="account-form" class="dialog-body" novalidate>
+    <header class="dialog-head">
+      <h3 id="account-dialog-title">新增保活账号</h3>
+      <button class="icon-btn" type="button" data-close-dialog="account-dialog" aria-label="关闭">×</button>
+    </header>
+
+    <input id="account-id" type="hidden" value="">
+
+    <div class="form form-grid">
+      <label class="field">
+        <span class="field-label">账号名称</span>
+        <input id="account-name" type="text" autocomplete="off" placeholder="例如：x10 主站" required>
+      </label>
+      <label class="field">
+        <span class="field-label">站点模板</span>
+        <select id="account-site">
+          <option value="custom">自定义站点</option>
+          <option value="x10">x10Hosting（内置）</option>
+          <option value="alwaysdata">Alwaysdata（内置）</option>
+        </select>
+      </label>
+      <label class="checkbox">
+        <input id="account-enabled" type="checkbox" checked>
+        <span>启用该账号的定时保活</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">登录地址</span>
+        <input id="account-login-url" type="url" autocomplete="off" placeholder="https://example.com/login">
+      </label>
+      <label class="field">
+        <span class="field-label">登录步骤</span>
+        <select id="account-login-mode">
+          <option value="single">单步（邮箱密码同页）</option>
+          <option value="two_step">两步（先邮箱后密码）</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">登录邮箱 / 用户名</span>
+        <input id="account-username" type="text" autocomplete="off" required>
+      </label>
+      <label class="field">
+        <span class="field-label">登录密码</span>
+        <input id="account-password" type="password" autocomplete="new-password" placeholder="填写登录密码">
+      </label>
+      <p class="hint" id="account-password-hint"></p>
+      <label class="checkbox" id="account-clear-password-wrap" hidden>
+        <input id="account-clear-password" type="checkbox">
+        <span>清空已保存的登录密码</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">2FA TOTP 密钥（可选）</span>
+        <input id="account-totp" type="password" autocomplete="off" placeholder="base32 密钥，留空保持原值">
+      </label>
+      <p class="hint" id="account-totp-hint"></p>
+      <label class="checkbox" id="account-clear-totp-wrap" hidden>
+        <input id="account-clear-totp" type="checkbox">
+        <span>清空已保存的 TOTP 密钥</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">保活周期（天）</span>
+        <input id="account-interval-days" type="number" min="1" max="365" step="1">
+      </label>
+      <label class="field">
+        <span class="field-label">随机抖动（± 小时）</span>
+        <input id="account-jitter" type="number" min="0" max="168" step="1">
+      </label>
+      <label class="field">
+        <span class="field-label">浏览时长下限（秒）</span>
+        <input id="account-browse-min" type="number" min="10" max="3600" step="1">
+      </label>
+      <label class="field">
+        <span class="field-label">浏览时长上限（秒）</span>
+        <input id="account-browse-max" type="number" min="10" max="3600" step="1">
+      </label>
+      <label class="field">
+        <span class="field-label">通知策略</span>
+        <select id="account-notify-policy">
+          <option value="all">继承全局（全部通知）</option>
+          <option value="failure_only">仅失败告警</option>
+        </select>
+      </label>
+    </div>
+
+    <details class="advanced">
+      <summary>进阶设置（CSS 选择器、验证码、只读白名单、代理）</summary>
+
+      <h4 class="sub-title">手动 CSS 选择器（留空则智能自动识别）</h4>
+      <div class="form form-grid">
+        <label class="field">
+          <span class="field-label">邮箱输入框</span>
+          <input id="account-sel-email" type="text" autocomplete="off" placeholder="input[name=email]">
+        </label>
+        <label class="field">
+          <span class="field-label">下一步按钮</span>
+          <input id="account-sel-next" type="text" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-label">密码输入框</span>
+          <input id="account-sel-password" type="text" autocomplete="off" placeholder="input[type=password]">
+        </label>
+        <label class="field">
+          <span class="field-label">登录提交按钮</span>
+          <input id="account-sel-submit" type="text" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-label">2FA 输入框</span>
+          <input id="account-sel-2fa" type="text" autocomplete="off">
+        </label>
+      </div>
+
+      <h4 class="sub-title">人机验证</h4>
+      <div class="form form-grid">
+        <label class="field">
+          <span class="field-label">打码策略</span>
+          <select id="account-captcha-strategy">
+            <option value="auto">自动识别（推荐）</option>
+            <option value="manual">手动指定</option>
+            <option value="disabled">禁用打码</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">验证类型（手动指定时生效）</span>
+          <select id="account-captcha-type">
+            <option value="">未指定</option>
+            <option value="recaptcha_v2">reCAPTCHA v2</option>
+            <option value="recaptcha_v3">reCAPTCHA v3</option>
+            <option value="turnstile">Cloudflare Turnstile</option>
+            <option value="hcaptcha">hCaptcha</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">手动 Sitekey（可选）</span>
+          <input id="account-captcha-sitekey" type="text" autocomplete="off">
+        </label>
+      </div>
+
+      <h4 class="sub-title">登录成功判定</h4>
+      <div class="form form-grid">
+        <label class="field">
+          <span class="field-label">跳转后 URL 包含关键词</span>
+          <input id="account-success-keyword" type="text" autocomplete="off" placeholder="/dashboard">
+        </label>
+        <label class="field">
+          <span class="field-label">登录后必现的 CSS 选择器</span>
+          <input id="account-success-selector" type="text" autocomplete="off" placeholder=".user-avatar">
+        </label>
+      </div>
+
+      <h4 class="sub-title">只读浏览白名单（每行一条，留空则只在首页滚动）</h4>
+      <label class="field">
+        <span class="field-label">允许访问的 URL 关键词</span>
+        <textarea id="account-whitelist" rows="4" placeholder="panel.example.com/overview&#10;panel.example.com/services"></textarea>
+      </label>
+
+      <h4 class="sub-title">独立代理</h4>
+      <div class="form form-grid">
+        <label class="field">
+          <span class="field-label">代理模式</span>
+          <select id="account-proxy-mode">
+            <option value="direct">直连</option>
+            <option value="http">HTTP / HTTPS</option>
+            <option value="socks5">SOCKS5</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">代理地址</span>
+          <input id="account-proxy-url" type="text" autocomplete="off" placeholder="http://proxy.example.com:8080">
+        </label>
+        <label class="field">
+          <span class="field-label">代理用户名</span>
+          <input id="account-proxy-username" type="text" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-label">代理密码</span>
+          <input id="account-proxy-password" type="password" autocomplete="off" placeholder="留空表示保持原值">
+        </label>
+        <p class="hint" id="account-proxy-password-hint"></p>
+        <label class="checkbox" id="account-clear-proxy-wrap" hidden>
+          <input id="account-clear-proxy" type="checkbox">
+          <span>清空已保存的代理密码</span>
+        </label>
+      </div>
+    </details>
+
+    <p id="account-form-error" class="alert alert-error" hidden></p>
+
+    <footer class="dialog-foot">
+      <button class="btn btn-ghost" type="button" data-close-dialog="account-dialog">取消</button>
+      <button id="account-submit" class="btn btn-primary" type="submit">保存账号</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ===================== 任务进度弹窗 ===================== -->
+<dialog id="task-dialog" class="dialog">
+  <div class="dialog-body">
+    <header class="dialog-head">
+      <h3>立即测试 · 实时进度</h3>
+      <button class="icon-btn" type="button" data-close-dialog="task-dialog" aria-label="关闭">×</button>
+    </header>
+    <div class="task-head">
+      <span class="pill" id="task-status">排队中</span>
+      <span class="hint" id="task-account">—</span>
+    </div>
+    <progress id="task-progress" class="progress" max="1"></progress>
+    <p class="task-stage" id="task-stage">—</p>
+    <p class="hint" id="task-message">—</p>
+    <ul class="steps" id="task-steps"></ul>
+    <footer class="dialog-foot">
+      <button class="btn btn-ghost" type="button" data-close-dialog="task-dialog">后台运行</button>
+      <a class="btn btn-primary" href="#/logs" data-close-dialog="task-dialog">查看执行日志</a>
+    </footer>
+  </div>
+</dialog>
+
+<!-- ===================== 截图预览弹窗 ===================== -->
+<dialog id="screenshot-dialog" class="dialog dialog-wide">
+  <div class="dialog-body">
+    <header class="dialog-head">
+      <h3>失败截图预览</h3>
+      <button class="icon-btn" type="button" data-close-dialog="screenshot-dialog" aria-label="关闭">×</button>
+    </header>
+    <div class="screenshot-wrap">
+      <p class="hint" id="screenshot-loading">正在通过鉴权接口加载截图…</p>
+      <img id="screenshot-image" class="screenshot-image" alt="失败截图" hidden>
+    </div>
+    <p class="alert alert-error" id="screenshot-error" hidden></p>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+</body>
+</html>
